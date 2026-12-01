@@ -1157,7 +1157,7 @@ h1.big{font-size:1.9rem;line-height:1.1}
       <label>Sexe<select id="pSexe"><option value="h">Homme</option><option value="f">Femme</option></select></label>
       <label>Âge<input id="pAge" type="number" inputmode="numeric" min="10" max="100" placeholder="25"></label>
       <label>Taille (cm)<input id="pTaille" type="number" inputmode="numeric" min="100" max="230" placeholder="175"></label>
-      <label>Objectif<select id="pObj"><option value="perte">Perdre du poids</option><option value="maintien">Garder mon poids</option><option value="masse" selected>Prise de masse sèche</option></select></label>
+      <label>Objectif<select id="pObj"><option value="perte">Perdre du poids</option><option value="seche">Sèche</option><option value="maintien">Garder mon poids</option><option value="masse" selected>Prise de masse sèche</option><option value="masseClassique">Prise de masse</option></select></label>
       <button class="add full" type="submit">Enregistrer le profil</button>
     </form>
     <div id="pRes" class="pres"></div>
@@ -1350,8 +1350,10 @@ h1.big{font-size:1.9rem;line-height:1.1}
       <h1>Ton objectif</h1>
       <div class="oopts" role="radiogroup" aria-label="Objectif">
         <button type="button" role="radio" data-obj="perte" aria-checked="false"><b>Perdre du poids</b><small>Déficit d'environ 20 %</small></button>
+        <button type="button" role="radio" data-obj="seche" aria-checked="false"><b>Sèche</b><small>Perdre du gras en gardant le muscle</small></button>
         <button type="button" role="radio" data-obj="maintien" aria-checked="false"><b>Garder mon poids</b><small>Manger autant que je dépense</small></button>
         <button type="button" role="radio" data-obj="masse" aria-checked="true"><b>Prise de masse sèche</b><small>Léger surplus, surtout du muscle</small></button>
+        <button type="button" role="radio" data-obj="masseClassique" aria-checked="false"><b>Prise de masse</b><small>Surplus plus grand, prise plus rapide</small></button>
       </div>
       <div class="card" id="oReco"></div>
       <button type="button" class="add big" id="onb2">Utiliser ces objectifs</button>
@@ -2224,10 +2226,22 @@ function platsAimes(){
   }
   return out;
 }
+/* Bonus selon l'objectif : en sèche / perte, plats riches en protéines pour peu de calories ;
+   en prise de masse, plats plus denses (plus de lipides) pour atteindre le surplus sans gros volumes. */
+function objBonus(b){
+  const o=(S.profil||{}).objectif||"masse", k=+b.k||0; if(k<=0)return 0;
+  const pr=Math.min(1,(+b.p||0)*4/k), li=b.rows?b.rows.reduce((a,r)=>a+(+r.li||0),0)*9/k:.3;
+  if(o==="seche")return (pr-.3)*1.2-Math.max(0,li-.35)*.6;
+  if(o==="perte")return (pr-.25)*.8-Math.max(0,li-.35)*.4;
+  if(o==="masse")return (pr-.25)*.3;
+  if(o==="masseClassique")return (Math.min(li,.45)-.25)*.8+(pr-.2)*.2;
+  return 0;
+}
+const OBJ_IDEES={seche:"choisies pour ta sèche : riches en protéines, légères en calories",perte:"choisies pour ta perte de poids : rassasiantes et équilibrées",masse:"choisies pour ta prise de masse sèche : protéinées, sans excès",masseClassique:"choisies pour ta prise de masse : plus denses en calories"};
 function repasPour(slot,Tk,Tp,Rk){
   const g=gouts(), decouverte=!g.seulement;
   const pool=[...IDEAS.filter(x=>x.type==="repas"&&x.m.includes(slot.m)),...(slot.m==="matin"?[]:[...mondeIdeas(),...platsAimes()])].filter(aime);
-  return pool.map(x=>{const b=sized(x,Tk);let s=fit(b,Tk,Tp,Rk);
+  return pool.map(x=>{const b=sized(x,Tk);let s=fit(b,Tk,Tp,Rk)+objBonus(b);
       /* Mode découverte : on met en avant les plats du monde et on varie davantage. */
       if(decouverte){s+=jitter(slot.m+x.nom)*.25+(x.monde?.08:0)}
       /* Goûts : on préfère les idées qui utilisent plusieurs aliments cochés. */
@@ -2236,7 +2250,7 @@ function repasPour(slot,Tk,Tp,Rk){
     .sort((a,b)=>b.s-a.s).slice(0,3).map(o=>o.b);
 }
 function bestSnacks(Lk,Lp,n,exclude){
-  return IDEAS.filter(x=>x.type==="collation"&&!(exclude&&exclude.has(x.nom))&&aime(x)).map(x=>{const b=build(x,1);return{b,s:fit(b,Math.max(0,Lk),Math.max(0,Lp),Lk)+jitter("c"+x.nom)*.05}})
+  return IDEAS.filter(x=>x.type==="collation"&&!(exclude&&exclude.has(x.nom))&&aime(x)).map(x=>{const b=build(x,1);return{b,s:fit(b,Math.max(0,Lk),Math.max(0,Lp),Lk)+objBonus(b)*.6+jitter("c"+x.nom)*.05}})
     .sort((a,b)=>b.s-a.s).slice(0,n).map(o=>o.b);
 }
 let gPlus=false;
@@ -2310,7 +2324,8 @@ function renderIdeas(t){
   const parts=[];
   if(Rk>40)parts.push(`<b class="k">${fmt(Rk)} kcal</b>`);
   if(Rp>3)parts.push(`<b class="p">${fmt(Rp)} g</b> de protéines`);
-  let html=`<div class="need">Il te reste ${parts.join(" et ")}${Rk<=40&&g.kcal>0?" (calories déjà atteintes)":""}.</div>`;
+  const oid=OBJ_IDEES[(S.profil||{}).objectif||"masse"];
+  let html=`<div class="need">Il te reste ${parts.join(" et ")}${Rk<=40&&g.kcal>0?" (calories déjà atteintes)":""}.</div>${oid?`<div class="hint">Idées ${oid}.</div>`:""}`;
 
   if(mains.length&&Rk>250){
     const slot=mains[0], last=mains.length===1;
@@ -2510,7 +2525,7 @@ function renderMesures(){
     const ref=sm.find(x=>x.date>=shift(last.date,-28))||first, jours=(parse(last.date)-parse(ref.date))/864e5;
     if(jours>=7){
       const rate=(last.v-ref.v)/jours*30, obj=(S.profil||{}).objectif||"masse";
-      const [lo,hi]=obj==="perte"?[-3,-1]:obj==="maintien"?[-.5,.5]:[.2,.6];
+      const [lo,hi]=objInfo(obj).rythme;
       const ok=rate>=lo&&rate<=hi;
       tr.hidden=false; tr.className="trend "+(ok?"ok":"warn");
       tr.textContent=`${sgn(rate)} kg / mois · ${ok?"dans la cible":rate<lo?"plus lent que prévu":"plus rapide que prévu"}`;
@@ -2576,7 +2591,16 @@ $("#mHist").addEventListener("click",e=>{
 });
 
 /* ---------- Profil, IMC et besoins ---------- */
-const OBJ_LABEL={perte:"perte de poids",maintien:"maintien",masse:"prise de masse sèche"};
+const OBJ_LABEL={perte:"perte de poids",seche:"sèche",maintien:"maintien",masse:"prise de masse sèche",masseClassique:"prise de masse"};
+/* Objectifs : facteur appliqué à la dépense, protéines par kg, rythme conseillé (kg par mois). */
+const OBJS={
+  perte:{f:.8,prot:2,rythme:[-3,-1],deficit:true},
+  seche:{f:.85,prot:2.2,rythme:[-2,-.5],deficit:true},
+  maintien:{f:1,prot:1.6,rythme:[-.5,.5]},
+  masse:{f:1.1,prot:2,rythme:[.2,.6],surplus:true},
+  masseClassique:{f:1.2,prot:1.8,rythme:[.5,1.5],surplus:true}
+};
+function objInfo(o){return OBJS[o]||OBJS.masse}
 function dernierPoids(avant){
   const w=Object.values(S.mesures).filter(m=>m&&+m.poids>0&&(!avant||m.date<=avant)).sort((a,b)=>a.date<b.date?-1:1);
   const all=w.length?w:Object.values(S.mesures).filter(m=>m&&+m.poids>0).sort((a,b)=>a.date<b.date?-1:1);
@@ -2622,10 +2646,11 @@ function besoins(){
   const quot=mb*1.2, act=activiteMoyenne(), tdeeF=quot+act.avg;
   const dr=depenseReelle(), mesure=dr.ok&&dr.tdee>=mb*1.05&&dr.tdee<=mb*2.6, tdee=mesure?dr.tdee:tdeeF;
   const obj=pr.objectif||"masse";
-  let kcal=obj==="perte"?tdee*.8:obj==="masse"?tdee*1.1:tdee;
-  if(obj==="perte")kcal=Math.max(kcal,pr.sexe==="f"?1200:1500,mb);
+  const oi=objInfo(obj);
+  let kcal=tdee*oi.f;
+  if(oi.deficit)kcal=Math.max(kcal,pr.sexe==="f"?1200:1500,mb);
   kcal=Math.round(kcal/50)*50;
-  const prot=Math.round(kg*(obj==="maintien"?1.6:2)/5)*5;
+  const prot=Math.round(kg*oi.prot/5)*5;
   return{imc,kg,h,age,mb,quot,act,tdee,tdeeF,dr,mesure,obj,kcal,prot,date:w.date};
 }
 function imcCat(v){
@@ -2664,16 +2689,19 @@ function renderProfil(){
       <span><b>Dépense utilisée</b></span><span><b>${fmt(b.tdee)} kcal/jour</b></span>
     </div>`;
   const txt={perte:"Déficit d'environ 20 % : vise une perte d'environ 0,5 kg par semaine.",
+    seche:"Déficit d'environ 15 % et protéines hautes : vise −0,5 à −2 kg par mois pour perdre du gras sans perdre de muscle.",
     maintien:"Calories égales à ta dépense : ton poids devrait rester stable.",
-    masse:"Léger surplus d'environ 10 % : vise +0,25 à +0,5 kg par mois pour prendre surtout du muscle."}[b.obj];
+    masse:"Léger surplus d'environ 10 % : vise +0,25 à +0,5 kg par mois pour prendre surtout du muscle.",
+    masseClassique:"Surplus d'environ 20 % : vise +0,5 à +1,5 kg par mois. Tu prends plus vite, avec un peu plus de gras qu'en prise de masse sèche."}[b.obj];
   let warn="";
-  if(b.obj==="perte"&&b.imc<18.5)warn="Ton IMC est déjà bas : perdre du poids n'est pas conseillé. Parles-en à un médecin avant.";
+  if(objInfo(b.obj).deficit&&b.imc<18.5)warn="Ton IMC est déjà bas : perdre du poids n'est pas conseillé. Parles-en à un médecin avant.";
   else if(b.obj==="perte"&&b.imc<20)warn="Ton IMC est dans le bas de la normale : une perte de poids n'est pas forcément utile.";
-  else if(b.obj==="masse"&&b.imc>=30)warn="Avec cet IMC, une perte de poids ou une recomposition (maintien + musculation) est en général plus adaptée qu'un surplus.";
+  else if(b.obj==="masseClassique"&&b.imc>=25&&b.imc<30)warn="Avec cet IMC, une prise de masse sèche (surplus plus léger) limite la prise de gras.";
+  else if(objInfo(b.obj).surplus&&b.imc>=30)warn="Avec cet IMC, une perte de poids ou une recomposition (maintien + musculation) est en général plus adaptée qu'un surplus.";
   const deja=g.kcal===b.kcal&&g.prot===b.prot;
   h+=`<div class="reco"><div class="t">Recommandé pour : ${OBJ_LABEL[b.obj]}</div>
       <div class="v"><span class="k">${fmt(b.kcal)} kcal</span> · <span class="p">${b.prot} g de protéines</span></div><div class="hint" style="margin-top:-4px">par jour</div>
-      <div class="hint">${txt} Protéines : ${b.obj==="maintien"?"1,6":"2"} g par kg de poids.${b.mesure?" Calculé à partir de ta dépense mesurée, plus fiable que les formules.":""}</div>
+      <div class="hint">${txt} Protéines : ${String(objInfo(b.obj).prot).replace(".",",")} g par kg de poids.${b.mesure?" Calculé à partir de ta dépense mesurée, plus fiable que les formules.":""}</div>
       ${warn?`<div class="warnbox">${warn}</div>`:""}
       <button type="button" class="${deja?"ghost":"add"}" id="pApply" ${deja?"disabled":""}>${deja?"Ce sont déjà tes objectifs ✓":"Utiliser comme objectifs"}</button>
       ${!deja&&(g.kcal||g.prot)?`<div class="hint">Tes objectifs actuels : ${fmt(g.kcal||0)} kcal · ${g.prot||0} g.</div>`:""}
@@ -3176,7 +3204,7 @@ function renderHome(){
     const w=dernierPoids(cur), kg=w?+w.poids:b.kg, act=Math.round(activiteJour(cur,kg)), tdep=b.quot+act;
     const l=S.activites[cur]||[], noms=l.filter(a=>!estPas(a)&&a.type!=="repos").map(a=>a.label);
     const prevu=!l.length&&act>0;
-    dep.innerHTML=`<span class="ic">${FEU}</span><span class="t"><b>Dépensé ≈ ${fmt(tdep)} kcal</b><small>vie quotidienne ${fmt(b.quot)}${act?` + ${noms.length?esc(noms.join(", ")):prevu?"sport prévu":"activité"} ${fmt(act)}`:" · aucune activité notée"}</small></span><span class="r">${t.k<tdep?`encore ≈<b>${fmt(tdep-t.k)} kcal</b>pour couvrir ta journée`:`au-dessus de ta dépense<b>+${fmt(t.k-tdep)} kcal</b>${(S.profil||{}).objectif==="masse"?"c'est voulu en prise de masse":""}`}</span>`;
+    dep.innerHTML=`<span class="ic">${FEU}</span><span class="t"><b>Dépensé ≈ ${fmt(tdep)} kcal</b><small>vie quotidienne ${fmt(b.quot)}${act?` + ${noms.length?esc(noms.join(", ")):prevu?"sport prévu":"activité"} ${fmt(act)}`:" · aucune activité notée"}</small></span><span class="r">${t.k<tdep?`encore ≈<b>${fmt(tdep-t.k)} kcal</b>pour couvrir ta journée`:`au-dessus de ta dépense<b>+${fmt(t.k-tdep)} kcal</b>${objInfo((S.profil||{}).objectif).surplus?"c'est voulu en prise de masse":""}`}</span>`;
   }else dep.innerHTML=`<span class="ic">${FEU}</span><span class="t"><b>Ta dépense du jour</b><small>Renseigne ton âge, ta taille et une pesée dans Profil pour la voir.</small></span><span class="r">›</span>`;
   /* Tuiles */
   const M=[["matin","matin"],["midi","midi"],["collation","collation"],["soir","soir"]], has=new Set((d.repas||[]).map(r=>r.moment||"midi"));
@@ -3249,7 +3277,7 @@ function bilanHTML(b){
     <div>Calories par jour<b>${fmt(b.k)}${b.gk?` <small>/ ${fmt(b.gk)}</small>`:""}</b></div>
     <div>Protéines par jour<b>${fmt(b.p)} g${b.gp?` <small>/ ${b.gp}</small>`:""}</b></div>
     <div>Jours dans la cible<b>${b.cible} <small>/ 7</small></b></div>
-    <div>Poids moyen<b>${b.pw!=null?n1(b.pw)+" kg":"–"}${dw!=null?` <small class="${Math.abs(dw)<.05?"":(dw>0)===(((S.profil||{}).objectif||"masse")!=="perte")?"up":"dn"}">${sgn(dw)}</small>`:""}</b></div>
+    <div>Poids moyen<b>${b.pw!=null?n1(b.pw)+" kg":"–"}${dw!=null?` <small class="${Math.abs(dw)<.05?"":(dw>0)===!objInfo((S.profil||{}).objectif).deficit?"up":"dn"}">${sgn(dw)}</small>`:""}</b></div>
   </div>${lignes.length?`<div class="sub3">${lignes.join(" · ")}</div>`:""}${b.n<7?`<div class="sub3">${b.n} jour${b.n>1?"s":""} sur 7 avec des repas notés : les moyennes portent sur ceux-là.</div>`:""}`;
 }
 function renderBilan(){
@@ -3315,7 +3343,7 @@ async function shDraw(){
   x.fillStyle="#fff"; x.textBaseline="alphabetic";
   x.font="700 56px Outfit"; x.fillText("Carbu",72,128);
   x.font="600 36px Outfit"; x.textAlign="right"; x.fillStyle="rgba(255,255,255,.85)"; x.fillText(`${dShort(b.debut)} – ${dShort(fin)}`,W-72,124); x.textAlign="left";
-  const obj=(S.profil||{}).objectif||"masse", titre={masse:"Ma semaine de prise de masse",perte:"Ma semaine de sèche",maintien:"Ma semaine en maintien"}[obj]||"Ma semaine";
+  const obj=(S.profil||{}).objectif||"masse", titre={masse:"Ma semaine de prise de masse",masseClassique:"Ma semaine de prise de masse",perte:"Ma semaine de sèche",seche:"Ma semaine de sèche",maintien:"Ma semaine en maintien"}[obj]||"Ma semaine";
   x.fillStyle="#fff"; x.font="700 84px Outfit"; shWrap(x,titre,W-144).forEach((l,i)=>x.fillText(l,72,270+i*96));
   const tiles=[["Calories / jour",b.n?fmt(b.k):"–",b.gk?`sur ${fmt(b.gk)}`:""],["Protéines / jour",b.n?`${fmt(b.p)} g`:"–",b.gp?`sur ${b.gp} g`:""],["Jours dans la cible",`${b.cible} / 7`,(()=>{const r=serie();return r&&r.n>1?`série de ${r.n} jours`:""})()]];
   const dw=b.pw!=null&&b.pw0!=null?b.pw-b.pw0:null;
@@ -3373,6 +3401,12 @@ function renderAjust(sm){
   if(obj==="masse"){
     if(ry.rate>.5){delta=-150;titre="Tu prends un peu trop vite";txt=`Sur ${sem(ry.j)} : <b>${sgn(ry.rate)} kg par mois</b>. Pour une prise de masse sèche, vise <b>+0,25 à +0,5 kg</b> : au-delà, c'est surtout du gras.`}
     else if(j21>=18&&ch21<.1){delta=150;titre="Ton poids stagne";txt=`Sur ${sem(j21)} : <b>${sgn(ch21)} kg</b>. Pour construire du muscle, il faut un léger surplus : vise +0,25 à +0,5 kg par mois.`}
+  }else if(obj==="masseClassique"){
+    if(ry.rate>1.5){delta=-150;titre="Tu prends trop vite";txt=`Sur ${sem(ry.j)} : <b>${sgn(ry.rate)} kg par mois</b>. Pour une prise de masse, vise <b>+0,5 à +1,5 kg</b> : au-delà, c'est surtout du gras.`}
+    else if(j21>=18&&ch21<.2){delta=150;titre="Ton poids stagne";txt=`Sur ${sem(j21)} : <b>${sgn(ch21)} kg</b>. Pour une prise de masse, vise +0,5 à +1,5 kg par mois.`}
+  }else if(obj==="seche"){
+    if(ry.rate<-3){delta=150;titre="Tu perds trop vite";txt=`Sur ${sem(ry.j)} : <b>${sgn(ry.rate)} kg par mois</b>. En sèche, vise −0,5 à −2 kg par mois pour garder ton muscle.`}
+    else if(j21>=18&&ch21>-.1){delta=-150;titre="Ta sèche stagne";txt=`Sur ${sem(j21)} : <b>${sgn(ch21)} kg</b>. Vise −0,5 à −2 kg par mois.`}
   }else if(obj==="perte"){
     if(ry.rate<-4){delta=150;titre="Tu perds trop vite";txt=`Sur ${sem(ry.j)} : <b>${sgn(ry.rate)} kg par mois</b>. Vise −1 à −3 kg par mois pour garder ton muscle.`}
     else if(j21>=18&&ch21>-.2){delta=-150;titre="Ta perte de poids stagne";txt=`Sur ${sem(j21)} : <b>${sgn(ch21)} kg</b>. Vise −1 à −3 kg par mois.`}
@@ -3415,7 +3449,7 @@ function renderCible(sm){
   if(!ry||ry.j<14)est="Il faut environ 2 semaines de pesées pour estimer une date.";
   else if(Math.sign(ry.rate)===Math.sign(reste)&&Math.abs(ry.rate)>=.05){const m=reste/ry.rate;est=`À ton rythme actuel (${sgn(ry.rate)} kg par mois) : <b>vers ${vers(shift(TODAY,Math.round(m*30.4)))}</b> (${duree(m)}).`}
   else est=`À ton rythme actuel (${sgn(ry.rate)} kg par mois), tu ne te rapproches pas de ta cible.`;
-  const cons=reste>0?(obj==="perte"?0:.4):(obj==="masse"?0:-2);
+  const oc=objInfo(obj), cons=reste>0?(oc.deficit?0:obj==="masseClassique"?1:.4):(oc.surplus?0:obj==="seche"?-1.25:-2);
   const conseil=cons?`<div class="hint">Au rythme conseillé (${sgn(cons)} kg par mois) : vers ${vers(shift(TODAY,Math.round(reste/cons*30.4)))}.</div>`:"";
   box.innerHTML=`<div class="pbar" role="img" aria-label="Progression : ${Math.round(pct)} %"><i style="width:${pct}%"></i></div>
     <div class="pbl"><span>Départ ${n1(dep)} kg</span><span>encore ${n1(Math.abs(reste))} kg</span></div>
@@ -3453,7 +3487,7 @@ function verdictMens(){
   const b=ecart4(serieMens("bras")), t=ecart4(serieMens("taille")), obj=(S.profil||{}).objectif||"masse";
   if(!b||!t)return'<div class="hint">Note ton tour de bras et ton tour de taille toutes les 2 semaines : l\'app te dira si tu prends plutôt du muscle ou du gras.</div>';
   const sem=Math.max(1,Math.round(Math.max(b.j,t.j)/7)), info=`bras ${sgn(b.d)} cm, taille ${sgn(t.d)} cm en ${sem} semaine${sem>1?"s":""}`;
-  if(obj==="perte"){
+  if(objInfo(obj).deficit){
     if(t.d<=-.5&&b.d>=-.3)return`<div class="mensverdict ok"><b>Tu perds du ventre en gardant tes bras</b> (${info}). Parfait.</div>`;
     if(b.d<-.5)return`<div class="mensverdict warn"><b>Le bras baisse</b> (${info}) : garde tes protéines et ta muscu pour garder ton muscle.</div>`;
     return`<div class="mensverdict">Pas encore assez de changement pour conclure (${info}).</div>`;
@@ -3627,11 +3661,11 @@ function jit(key){let h=2166136261;for(const c of key){h^=c.charCodeAt(0);h=Math
 function planPick(slot,share,seed,date){
   const g=objJour(date), Tk=(+g.kcal||0)*share, Tp=(+g.prot||0)*share, key=date+slot+seed;
   if(slot==="collation"){
-    const pool=IDEAS.filter(x=>x.type==="collation"&&aime(x)).map(x=>{const b=build(x,1);return{b,s:fit(b,Tk,Tp,Tk*1.2)+jit(key+x.nom)*.35}});
+    const pool=IDEAS.filter(x=>x.type==="collation"&&aime(x)).map(x=>{const b=build(x,1);return{b,s:fit(b,Tk,Tp,Tk*1.2)+objBonus(b)*.6+jit(key+x.nom)*.35}});
     pool.sort((a,b)=>b.s-a.s); return pool[0]?pool[0].b:null;
   }
   const pool=[...IDEAS.filter(x=>x.type==="repas"&&x.m.includes(slot)),...(slot==="matin"?[]:[...mondeIdeas(),...platsAimes()])].filter(aime)
-    .map(x=>{const b=sized(x,Tk);return{b,s:fit(b,Tk,Tp,Tk*1.15)+jit(key+x.nom)*.35+(x.aimeDirect&&gouts().seulement?.1:0)}});
+    .map(x=>{const b=sized(x,Tk);return{b,s:fit(b,Tk,Tp,Tk*1.15)+objBonus(b)+jit(key+x.nom)*.35+(x.aimeDirect&&gouts().seulement?.1:0)}});
   pool.sort((a,b)=>b.s-a.s); return pool[0]?pool[0].b:null;
 }
 function genPlan(date){
