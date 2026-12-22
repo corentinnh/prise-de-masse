@@ -1615,7 +1615,20 @@ const fmt=n=>Math.round(n).toLocaleString("fr-FR");
 const n1=v=>(Math.round(v*10)/10).toLocaleString("fr-FR",{minimumFractionDigits:1,maximumFractionDigits:1});
 const sgn=v=>(v>0?"+":v<0?"−":"±")+n1(Math.abs(v));
 const dShort=s=>parse(s).toLocaleDateString("fr-FR",{day:"numeric",month:"short"});
-function esc(t){const e=document.createElement("span");e.textContent=t==null?"":String(t);return e.innerHTML}
+/* Échappe aussi les guillemets : le résultat sert dans du texte ET dans des attributs HTML. */
+function esc(t){const e=document.createElement("span");e.textContent=t==null?"":String(t);return e.innerHTML.replace(/"/g,"&quot;").replace(/'/g,"&#39;")}
+
+/* Données venues d'un fichier ou du stockage : seuls les textes libres (toujours affichés avec esc) gardent < > et ".
+   Partout ailleurs (identifiants, dates, nombres, clés), ces caractères n'ont rien à faire là : on les retire. */
+const TEXTE_LIBRE=new Set(["nom","aliment","label","titre","quantite","prenom","email","aliments","perso"]);
+function assainir(v,libre){
+  if(typeof v==="string")return libre?v:v.replace(/[<>"]/g,"");
+  if(Array.isArray(v))return v.map(x=>assainir(x,libre&&typeof x==="string"));
+  if(!v||typeof v!=="object")return v;
+  const r={};
+  for(const[k,x]of Object.entries(v)){if(k==="__proto__")continue;r[k.replace(/[<>"]/g,"")]=assainir(x,typeof x==="string"?libre||TEXTE_LIBRE.has(k):TEXTE_LIBRE.has(k))}
+  return r;
+}
 
 let TODAY=ds(new Date());
 let cur=TODAY;
@@ -1623,7 +1636,7 @@ let cur=TODAY;
 /* ---------- Stockage local ---------- */
 function emptyState(){return{jours:{},aliments:{},mesures:{},objectifs:{kcal:0,prot:0},profil:{},activites:{},gouts:{aime:[],seulement:false},favoris:{},repasComposes:{},planning:null,planSport:{},entrainements:{seances:[],programmes:[],perso:[]},seanceEnCours:null,semaines:[],semaineActive:null,planAuto:null,recoVue:null,rappelExport:null,cible:null,ajust:null,bilanVu:null,complements:null,niveau:null,fonctions:null,nivChoisi:false,compte:null,lancements:0,aideVue:false,aideRepas:false,onboarded:false,dernierExport:null}}
 let S=emptyState();
-try{const raw=localStorage.getItem(KEY);if(raw){const o=JSON.parse(raw);S=Object.assign(emptyState(),o)}}catch(e){}
+try{const raw=localStorage.getItem(KEY);if(raw){const o=assainir(JSON.parse(raw));S=Object.assign(emptyState(),o)}}catch(e){}
 function persist(){
   try{localStorage.setItem(KEY,JSON.stringify(S));return true}
   catch(e){return false}
@@ -2782,7 +2795,7 @@ function renderActivites(){
   const l=S.activites[cur]||[], tot=l.reduce((s,a)=>s+(+a.kcal||0),0);
   renderAPlan();
   $("#aTot").textContent=fmt(tot)+" kcal";
-  $("#aList").innerHTML=l.length?l.map((a,i)=>`<div class="row"><div class="name">${esc(a.label)}<small>${a.pas?fmt(a.pas)+" pas":a.minutes?a.minutes+" min":""}${a.intensite!=null&&a.type!=="autre"&&!a.pas?" · "+["légère","modérée","intense"][a.intensite]:""}${a.auto?" · noté automatiquement":""}</small></div><span class="v k">${fmt(+a.kcal||0)}</span><span class="v"></span><button class="del" data-ai="${i}" aria-label="Supprimer ${esc(a.label)}">×</button></div>`).join("")
+  $("#aList").innerHTML=l.length?l.map((a,i)=>`<div class="row"><div class="name">${esc(a.label)}<small>${a.pas?fmt(a.pas)+" pas":a.minutes?(+a.minutes||0)+" min":""}${a.intensite!=null&&a.type!=="autre"&&!a.pas?" · "+["légère","modérée","intense"][a.intensite]:""}${a.auto?" · noté automatiquement":""}</small></div><span class="v k">${fmt(+a.kcal||0)}</span><span class="v"></span><button class="del" data-ai="${i}" aria-label="Supprimer ${esc(a.label)}">×</button></div>`).join("")
     :'<div class="hint">Aucune activité ce jour-là.</div>';
   const m=activiteMoyenne();
   $("#aAvg").textContent=m.aucune?"La moyenne de tes activités sert à calculer ta dépense dans ton profil.":`Moyenne : ${fmt(m.avg)} kcal par jour sur les ${m.jours} derniers jours, utilisée pour calculer ta dépense dans ton profil.`;
@@ -2921,7 +2934,7 @@ function syncSemaine(){semainesInit();semActive().jours=clonePlan(S.planSport)}
 let swMode=null;
 function renderSemaines(){
   semainesInit();
-  setH("#spWeeks",S.semaines.map(w=>`<button type="button" data-sw="${w.id}" aria-pressed="${w.id===S.semaineActive}">${w.id===S.semaineActive?"✓ ":""}${esc(w.nom)}</button>`).join("")+`<button type="button" class="new" data-swnew="1">+ Nouvelle</button>`);
+  setH("#spWeeks",S.semaines.map(w=>`<button type="button" data-sw="${esc(w.id)}" aria-pressed="${w.id===S.semaineActive}">${w.id===S.semaineActive?"✓ ":""}${esc(w.nom)}</button>`).join("")+`<button type="button" class="new" data-swnew="1">+ Nouvelle</button>`);
   $("#spWAct [data-swa=\"del\"]").disabled=S.semaines.length<2;
   $("#spWForm").hidden=!swMode; $("#spWAct").hidden=!!swMode;
   $("#spAuto").checked=!!(S.planAuto&&S.planAuto.on);
@@ -3573,7 +3586,7 @@ $("#bFile").addEventListener("change",async e=>{
   $("#bPrev").hidden=true; importEnAttente=null;
   try{
     if(f.size>10*1024*1024)throw 0;
-    const o=nettoieImport(JSON.parse(await f.text())); if(!o)throw 0;
+    const o=nettoieImport(assainir(JSON.parse(await f.text()))); if(!o)throw 0;
     const dj=Object.keys(o.jours).sort(), nj=dj.length, nm=Object.values(o.mesures).filter(m=>+m.poids>0).length, nmes=Object.keys(o.mesures).length;
     const na=Object.keys(o.activites).length, nal=Object.keys(o.aliments).length;
     const communs=dj.filter(d=>S.jours[d]&&(S.jours[d].repas||[]).length).length;
@@ -3633,7 +3646,7 @@ function renderRestore(){
 $("#bRestore").onclick=()=>{
   let a=null; try{a=JSON.parse(localStorage.getItem(KEY_AVANT)||"null")}catch(e){}
   if(!a||!a.etat)return;
-  snapshot(); S=Object.assign(emptyState(),a.etat); semainesInit();
+  snapshot(); S=Object.assign(emptyState(),assainir(a.etat)); semainesInit();
   if(!persist()){say("#bStatus","Impossible : stockage plein ou bloqué.","err","status");return}
   try{localStorage.removeItem(KEY_AVANT)}catch(e){}
   renderAll(); say("#bStatus","Journal d'avant l'import remis ✓","ok","status"); toast("Journal d'avant l'import remis");
@@ -3959,7 +3972,7 @@ const rcPartsOf=r=>+r.parts>1?Math.round(+r.parts):1;
 function renderRcList(){
   const e=Object.entries(S.repasComposes);
   $("#rcTitle").textContent=fOn("recettes")?"Mes recettes et repas":"Mes repas composés";
-  $("#rcList").innerHTML=e.length?`<div class="card list" style="border:0;padding:0">${e.map(([id,r])=>{const t=tot({repas:r.items||[]}),pp=rcPartsOf(r);return`<div class="li"><div class="nm">${esc(r.nom)}<small>${pp>1?`${pp} parts · `:""}${(r.items||[]).map(x=>esc(x.aliment)).join(", ")} · <span class="mono">${fmt(t.k/pp)} kcal · ${fmt(t.p/pp)} g${pp>1?" par part":""}</span></small></div><button type="button" class="pill ghostpill" data-rce="${id}">Modifier</button><button type="button" class="x" data-rcd="${id}" aria-label="Supprimer ${esc(r.nom)}">×</button></div>`}).join("")}</div>`
+  $("#rcList").innerHTML=e.length?`<div class="card list" style="border:0;padding:0">${e.map(([id,r])=>{const t=tot({repas:r.items||[]}),pp=rcPartsOf(r);return`<div class="li"><div class="nm">${esc(r.nom)}<small>${pp>1?`${pp} parts · `:""}${(r.items||[]).map(x=>esc(x.aliment)).join(", ")} · <span class="mono">${fmt(t.k/pp)} kcal · ${fmt(t.p/pp)} g${pp>1?" par part":""}</span></small></div><button type="button" class="pill ghostpill" data-rce="${esc(id)}">Modifier</button><button type="button" class="x" data-rcd="${esc(id)}" aria-label="Supprimer ${esc(r.nom)}">×</button></div>`}).join("")}</div>`
     :'<div class="hint">Enregistre tes repas habituels (ton bowl du midi, ton petit-déj…) pour les ajouter en un appui depuis Ajouter › Mes repas.</div>';
 }
 $("#rcNew").onclick=()=>{openRc(null,[],"");$("#rcName").focus()};
@@ -3999,7 +4012,7 @@ function renderProgAct(){
   const m=activiteMoyenne(), lines=[];
   for(let i=0;i<7;i++){const d=shift(TODAY,-i),l=S.activites[d]||[];if(!l.length)continue;
     const k=l.reduce((s,a)=>s+(+a.kcal||0),0);
-    lines.push(`<div class="li"><div class="nm">${esc(parse(d).toLocaleDateString("fr-FR",{weekday:"short",day:"numeric"}))}<small>${l.map(a=>esc(a.label)+(a.pas?" "+fmt(a.pas)+" pas":a.minutes?" "+a.minutes+" min":"")).join(", ")}</small></div><span class="mono sub">${fmt(k)} kcal</span></div>`)}
+    lines.push(`<div class="li"><div class="nm">${esc(parse(d).toLocaleDateString("fr-FR",{weekday:"short",day:"numeric"}))}<small>${l.map(a=>esc(a.label)+(a.pas?" "+fmt(a.pas)+" pas":a.minutes?" "+(+a.minutes||0)+" min":"")).join(", ")}</small></div><span class="mono sub">${fmt(k)} kcal</span></div>`)}
   $("#progAct").innerHTML=(m.aucune?"Aucune activité notée.":`Moyenne : <b>${fmt(m.avg)} kcal par jour</b> sur ${m.jours} jours (utilisée dans ton profil).`)+(lines.length?`<div class="card list" style="border:0;padding:0;margin-top:8px">${lines.join("")}</div>`:"");
 }
 $("#goAct").onclick=()=>{showTab("today");openPanel("activite")};
@@ -4370,8 +4383,8 @@ const ENDU_PROGS={
 };
 const ENDU_TYPES=["course","velo","natation"];
 const blTot=l=>l.reduce((a,b)=>a+b.s,0);
-const blSeg=(l,cur)=>`<div class="blseg" aria-hidden="true">${l.map((b,k)=>`<i class="bt-${b.t}${cur!=null&&k<cur?" past":k===cur?" now":""}" style="flex:${Math.max(1,b.s)}"></i>`).join("")}</div>`;
-const minTxt=sec=>{const m=sec/60;return m>=1?`${String(Math.round(m*10)/10).replace(".",",")} min`:`${sec} s`};
+const blSeg=(l,cur)=>`<div class="blseg" aria-hidden="true">${l.map((b,k)=>`<i class="bt-${esc(b.t)}${cur!=null&&k<cur?" past":k===cur?" now":""}" style="flex:${Math.max(1,b.s)}"></i>`).join("")}</div>`;
+const minTxt=sec=>{const m=sec/60;return m>=1?`${String(Math.round(m*10)/10).replace(".",",")} min`:`${+sec||0} s`};
 function metFor(type,i){const a=ACTS.find(x=>x[0]===type);if(!a||!a[2])return 0;return i===-1?1.8:a[2][Math.max(0,Math.min(2,i))]}
 function blKcalSec(se,ms){
   const kg=sePoids(); if(!kg)return 0;
@@ -4431,8 +4444,8 @@ function seTick(){
   if(!bar.hidden){
     const be=se.blocs&&se.blocs.length?blEtat(se,ms):null;
     const sub=se.pauseDepuis?"En pause":reste!=null?`Repos ${chrono(reste*1000)}`:be?(be.b?`${blNom(se,be.i)} · ${chrono(Math.ceil(be.reste)*1000)}`:"programme terminé"):se.type==="muscu"?`${(se.exos||[]).reduce((a,x)=>a+(x.series||[]).filter(st=>st.ok).length,0)} séries faites`:"en cours";
-    const html=`<span class="dot" aria-hidden="true"></span><span class="t"><b>${esc(se.titre)}</b><small>${sub}</small></span><span class="c">${chrono(ms)}</span>${kg?`<span class="k">${fmt(k)} kcal</span>`:""}`;
-    if(bar.innerHTML!==html)bar.innerHTML=html;
+    const html=`<span class="dot" aria-hidden="true"></span><span class="t"><b>${esc(se.titre)}</b><small>${esc(sub)}</small></span><span class="c">${chrono(ms)}</span>${kg?`<span class="k">${fmt(k)} kcal</span>`:""}`;
+    if(bar._h!==html){bar._h=html;bar.innerHTML=html}
     bar.setAttribute("aria-label",`${se.titre} en cours, ${chrono(ms)}${kg?", environ "+fmt(k)+" kcal":""}. Rouvrir la séance`);
   }
 }
@@ -4449,7 +4462,7 @@ function renderSeance(){
   const b=$("#seBody");
   if(se.type==="muscu"){
     b.innerHTML=(se.exos||[]).map((x,i)=>{
-      const best=exoBest(x.id,se.id), h=exoHisto(x.id)[0], prev=h&&h.series.length?`${h.series.length} × ${h.series[0].reps||"?"}${numF(h.series[0].kg)?" à "+kgTxt(numF(h.series[0].kg))+" kg":""} la dernière fois`:"première fois";
+      const best=exoBest(x.id,se.id), h=exoHisto(x.id)[0], prev=h&&h.series.length?`${h.series.length} × ${esc(h.series[0].reps||"?")}${numF(h.series[0].kg)?" à "+kgTxt(numF(h.series[0].kg))+" kg":""} la dernière fois`:"première fois";
       const pr=(x.series||[]).some(st=>st.ok&&best>0&&numF(st.kg)>best), mx=Math.max(0,...(x.series||[]).filter(st=>st.ok).map(st=>numF(st.kg)));
       return`<div class="excard" data-ex="${i}"><div class="exh"><b>${esc(x.nom)}</b><small>${best?`record ${kgTxt(best)} kg`:prev}</small></div>
       <div class="setr hd"><span>SÉRIE</span><span>KG</span><span>RÉPÉT.</span><span></span></div>
@@ -4508,7 +4521,7 @@ function renderExList(){
   const all=[...EXOS.map(e=>({id:e[0],nom:e[1],m:e[2],mat:e[3]})),...ent().perso.map(p=>({id:p.id,nom:p.nom,m:"perso",mat:"mon exercice"}))];
   const l=all.filter(x=>(exMus==="tous"||x.m===exMus)&&(!q||norm(x.nom).includes(q))&&!(exMode==="add"&&deja.has(x.id)));
   $("#exList").innerHTML=l.length?l.map(x=>{const h=exoHisto(x.id)[0], st=h&&h.series[0];const on=exSel.includes(x.id);
-    return`<button type="button" class="exrow" data-xi="${x.id}" aria-pressed="${on}"><span class="nm">${esc(x.nom)}<small>${esc(x.mat)}${st&&numF(st.kg)?` · dernière fois ${kgTxt(numF(st.kg))} kg`:""}</small></span><span class="exck" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="m5 12 5 5 9-10"/></svg></span></button>`}).join("")
+    return`<button type="button" class="exrow" data-xi="${esc(x.id)}" aria-pressed="${on}"><span class="nm">${esc(x.nom)}<small>${esc(x.mat)}${st&&numF(st.kg)?` · dernière fois ${kgTxt(numF(st.kg))} kg`:""}</small></span><span class="exck" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="m5 12 5 5 9-10"/></svg></span></button>`}).join("")
     :'<div class="hint" style="padding:10px 2px">Aucun exercice trouvé : crée-le juste en dessous.</div>';
   const n=exSel.length; $("#exGo").disabled=!n;
   $("#exGo").textContent=n?(exMode==="add"?`Ajouter ${n} exercice${n>1?"s":""}`:`Démarrer avec ${n} exercice${n>1?"s":""}`):"Choisis au moins un exercice";
@@ -4660,9 +4673,9 @@ function renderSportTab(){
   $("#sExos").innerHTML=ids.map(id=>{const h=exoHisto(id), last=h[0], st=last&&last.series.reduce((a,b)=>numF(b.kg)>numF(a.kg)?b:a,last.series[0]), b=exoBest(id), info=exoInfo(id);
     const pts=h.slice(0,8).reverse().map(x=>Math.max(0,...x.series.map(y=>numF(y.kg))));
     let spark=""; if(pts.length>1){const mn=Math.min(...pts),mx=Math.max(...pts),r=mx-mn||1;spark=`<svg width="64" height="28" viewBox="0 0 64 28" aria-hidden="true"><polyline points="${pts.map((v,i)=>`${2+i*60/(pts.length-1)},${24-(v-mn)/r*20}`).join(" ")}" fill="none" stroke="var(--prot)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`}
-    return`<div class="li"><div class="nm">${esc(info?info.nom:id)}${b&&st&&numF(st.kg)>=b?'<span class="prbadge">record</span>':""}<small class="mono">${st?`${last.series.length} × ${st.reps||"?"}${numF(st.kg)?" à "+kgTxt(numF(st.kg))+" kg":""}`:""}${b?` · record ${kgTxt(b)} kg`:""}</small></div>${spark}</div>`}).join("");
+    return`<div class="li"><div class="nm">${esc(info?info.nom:id)}${b&&st&&numF(st.kg)>=b?'<span class="prbadge">record</span>':""}<small class="mono">${st?`${last.series.length} × ${esc(st.reps||"?")}${numF(st.kg)?" à "+kgTxt(numF(st.kg))+" kg":""}`:""}${b?` · record ${kgTxt(b)} kg`:""}</small></div>${spark}</div>`}).join("");
   const hist=e.seances.slice(-6).reverse();
-  $("#sHist").innerHTML=hist.length?hist.map(x=>`<div class="li"><div class="nm">${esc(x.type==="muscu"?"Muscu · "+x.titre:x.titre).replace("Muscu · Muscu","Muscu")}<small>${parse(x.date).toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"short"})} · ${x.minutes} min${x.exos&&x.exos.length?` · ${x.exos.length} exercice${x.exos.length>1?"s":""}`:""}${x.km?` · ${x.type==="natation"?fmt(x.km*1000)+" m":String(Math.round(x.km*10)/10).replace(".",",")+" km"}`:""}</small></div><span class="sk">${fmt(x.kcal)} kcal</span></div>`).join("")
+  $("#sHist").innerHTML=hist.length?hist.map(x=>`<div class="li"><div class="nm">${esc(x.type==="muscu"?"Muscu · "+x.titre:x.titre).replace("Muscu · Muscu","Muscu")}<small>${parse(x.date).toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"short"})} · ${+x.minutes||0} min${x.exos&&x.exos.length?` · ${x.exos.length} exercice${x.exos.length>1?"s":""}`:""}${x.km?` · ${x.type==="natation"?fmt(x.km*1000)+" m":String(Math.round(x.km*10)/10).replace(".",",")+" km"}`:""}</small></div><span class="sk">${fmt(x.kcal)} kcal</span></div>`).join("")
     :'<div class="li"><div class="hint">Tes séances apparaîtront ici.</div></div>';
 }
 $("#sGrid").addEventListener("click",e=>{const b=e.target.closest("[data-tu]");if(!b)return;if(seRun()){openSeance();return}if(b.dataset.tu==="muscu")openExPicker("new");else openSps(b.dataset.tu)});
