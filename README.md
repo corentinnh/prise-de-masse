@@ -62,7 +62,8 @@ Penser à faire un export régulier : supprimer l'app ou effacer les données du
 
 | Fichier | Rôle |
 |---|---|
-| `index.html` | Toute l'app : interface, styles et logique |
+| `index.html` | Interface et styles |
+| `app.js` | Logique de l'app |
 | `sw.js` | Service worker : cache hors connexion et mises à jour |
 | `manifest.webmanifest` | Nom, icônes et affichage de l'app installée |
 | `icons/` | Icônes de l'app |

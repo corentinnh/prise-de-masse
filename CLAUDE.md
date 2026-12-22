@@ -7,6 +7,7 @@ PWA statique servie par GitHub Pages depuis `main` (racine). Pas de build, pas d
 ## À respecter à chaque modification
 
 - **Toujours changer `VERSION` dans `sw.js`** quand un fichier de l'app change (format `pdms-AAAA-MM-JJ-N`), sinon les téléphones gardent l'ancienne version en cache.
+- Le code est dans `app.js`, la page et les styles dans `index.html`. **Jamais de `<script>` en ligne ni d'attribut `onclick=""`** : la CSP les bloque. Toute valeur affichée via `innerHTML` passe par `esc()`.
 - Un nouveau fichier statique (icône, police…) doit être ajouté à la liste `ASSETS` de `sw.js`.
 - **Aucune donnée personnelle dans le repo** : le repo est public. Jamais de fichier d'export (`carbu-*.json`, anciennement `prise-de-masse-*.json`) ni de vraies valeurs de repas, poids ou mensurations.
 - L'app doit marcher **hors connexion** : pas de CDN, tout est local (polices dans `fonts/`). Seule exception : la recherche Open Food Facts (bouton « Estimer en ligne »), qui reste facultative. Sans réseau, l'app doit fonctionner normalement.
